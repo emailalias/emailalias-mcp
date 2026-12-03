@@ -71,7 +71,7 @@ Then change `command` to `emailalias-mcp` and drop the `-y @emailalias/mcp` args
 | `create_alias` | Create a random / custom / tagged alias |
 | `update_alias` | Toggle active, rename label |
 | `update_alias_display_name` | Change the sender display name (Premium, 24h cooldown) |
-| `delete_alias` | Permanently delete an alias |
+| `delete_alias` | Delete an alias (restorable for 30 days) |
 | `list_available_domains` | System + custom domains available |
 | `list_domains` | Custom domains with verification + catch-all detail |
 | `add_domain` | Register a custom domain (returns required DNS records) |
@@ -83,10 +83,27 @@ Then change `command` to `emailalias-mcp` and drop the `-y @emailalias/mcp` args
 | `add_destination` | Register a new forwarding destination (triggers verify email) |
 | `delete_destination` | Remove a destination (blocks if aliases still use it) |
 | `resend_destination_verification` | Resend the verify email to a pending destination |
-| `send_email` | Send from an alias (Premium) |
+| `send_email` | Reply from an alias on your own domain to someone who emailed it (Premium) |
 | `get_dashboard_stats` | Account-wide counters |
 | `list_email_logs` | Paginated forwarding log (last 90 days) |
 | `list_exposure_events` | Suspicious-sender alerts |
+| `list_deleted_aliases` | Recently deleted aliases you can still restore |
+| `restore_alias` | Restore a recently deleted alias |
+| `list_alias_contacts` | Who an alias can send to |
+| `list_domain_prefixes` | Prefix rules on a custom domain |
+| `add_domain_prefix` | Add a prefix rule (Premium) |
+| `delete_domain_prefix` | Delete a prefix rule |
+| `list_sender_filters` | Allow list and block list |
+| `add_sender_filter` | Allow or block a sender address or domain (Premium) |
+| `remove_sender_filter` | Remove an allow or block entry |
+| `list_rules` | Mail rules (webhook secrets are not shown) |
+| `create_rule` | Create a mail rule (Premium) |
+| `set_rule_active` | Switch a rule on or off |
+| `delete_rule` | Delete a rule |
+| `test_rule_webhook` | Send a test event to a rule's webhooks |
+| `get_email_log` | One log entry with reasons and removed trackers |
+| `release_held_email` | Deliver an email held as spam |
+| `resend_failed_email` | Resend a failed forward from its kept copy |
 
 ## Example prompts (Claude Desktop)
 

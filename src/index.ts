@@ -39,7 +39,7 @@ async function main() {
 
   const server = new McpServer({
     name: "emailalias",
-    version: "1.0.0",
+    version: "1.2.0",
   });
 
   registerTools(server, client);

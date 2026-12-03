@@ -81,7 +81,7 @@ export function registerTools(server: McpServer, client: Client) {
 
   server.tool(
     "delete_alias",
-    "Permanently delete an alias. This cannot be undone. Prefer update_alias with active=false if the user might want it back.",
+    "Delete an alias. It moves to Recently deleted for 30 days, where restore_alias can bring it back with the same address; its email history is deleted immediately. Prefer update_alias with active=false if the user only wants to pause it.",
     { alias_id: z.string().uuid() },
     async ({ alias_id }) => safeCall(() => client.deleteAlias(alias_id).then(() => "deleted")),
   );
@@ -110,7 +110,7 @@ export function registerTools(server: McpServer, client: Client) {
 
   server.tool(
     "verify_domain",
-    "Re-check a custom domain's DNS and mark it verified once TXT, MX, SPF, DKIM, and DMARC all pass. Returns the updated verification flags. Run after adding the DNS records from add_domain (records can take minutes to hours to propagate).",
+    "Re-check a custom domain's DNS and mark it verified once the ownership TXT, MX, DKIM and DMARC records pass (SPF is reported but not required). Returns the updated verification flags. Run after adding the DNS records from add_domain (records can take minutes to hours to propagate).",
     { domain_id: z.string().uuid() },
     async ({ domain_id }) => safeCall(() => client.verifyDomain(domain_id)),
   );
@@ -175,7 +175,7 @@ export function registerTools(server: McpServer, client: Client) {
   // ── Send email ────────────────────────────────────────────────────────────
   server.tool(
     "send_email",
-    "Send an email from one of the user's aliases. The recipient sees only the alias address. Requires Premium and a verified, active alias.",
+    "Send an email from one of the user's aliases. The recipient sees only the alias address. Only works from an alias on the user's own custom domain, to someone who has already emailed that alias (use list_alias_contacts to find valid recipients). Requires Premium paid for at least 3 days; new accounts are limited to 10 emails a day at first.",
     {
       alias_id: z.string().uuid(),
       to_email: z.string().email(),
@@ -212,5 +212,172 @@ export function registerTools(server: McpServer, client: Client) {
       per_page: z.number().int().min(1).max(100).default(25),
     },
     async ({ page, per_page }) => safeCall(() => client.listExposureEvents(page, per_page)),
+  );
+
+  // ── Recently deleted aliases and contacts ─────────────────────────────────
+  server.tool(
+    "list_deleted_aliases",
+    "List recently deleted aliases that can still be restored, with deleted_at and expires_at (30 days after deletion).",
+    {},
+    async () => safeCall(() => client.listDeletedAliases()),
+  );
+
+  server.tool(
+    "restore_alias",
+    "Restore a recently deleted alias with its original address and settings. Use the id from list_deleted_aliases (not the old alias id).",
+    { deleted_id: z.string().uuid() },
+    async ({ deleted_id }) => safeCall(() => client.restoreAlias(deleted_id)),
+  );
+
+  server.tool(
+    "list_alias_contacts",
+    "List the addresses an alias can send to: people whose mail to that alias was forwarded, most recent first. Use before send_email.",
+    {
+      alias_id: z.string().uuid(),
+      q: z.string().optional().describe("Filter by part of the address"),
+      limit: z.number().int().min(1).max(50).default(20),
+    },
+    async ({ alias_id, q, limit }) => safeCall(() => client.listAliasContacts(alias_id, { q, limit })),
+  );
+
+  // ── Prefix rules (Premium) ────────────────────────────────────────────────
+  server.tool(
+    "list_domain_prefixes",
+    "List prefix rules on a custom domain. A prefix rule like 'shop' makes mail to shop/anything@domain create an alias automatically on its first email.",
+    { domain_id: z.string().uuid() },
+    async ({ domain_id }) => safeCall(() => client.listDomainPrefixes(domain_id)),
+  );
+
+  server.tool(
+    "add_domain_prefix",
+    "Add a prefix rule to a verified custom domain (Premium). Mail to prefix/anything@domain (or prefix+anything@) creates an alias on its first email, forwarding to destination_email (the account email or a verified destination; defaults to the account email).",
+    {
+      domain_id: z.string().uuid(),
+      prefix: z.string().min(1).max(32).describe("1-32 letters, numbers, dots, dashes or underscores"),
+      destination_email: z.string().email().optional(),
+    },
+    async ({ domain_id, prefix, destination_email }) =>
+      safeCall(() => client.addDomainPrefix(domain_id, { prefix, destination_email })),
+  );
+
+  server.tool(
+    "delete_domain_prefix",
+    "Delete a prefix rule. Aliases it already created keep working.",
+    { domain_id: z.string().uuid(), prefix_id: z.string().uuid() },
+    async ({ domain_id, prefix_id }) =>
+      safeCall(() => client.deleteDomainPrefix(domain_id, prefix_id).then(() => "deleted")),
+  );
+
+  // ── Sender filters (Premium) ──────────────────────────────────────────────
+  server.tool(
+    "list_sender_filters",
+    "List the user's allow list and block list of sender addresses and domains.",
+    {},
+    async () => safeCall(() => client.listSenderFilters()),
+  );
+
+  server.tool(
+    "add_sender_filter",
+    "Always allow or always block a sender email address or domain (Premium). Allowed senders skip the spam filter on every alias. A block applies to every alias, or to one alias when alias_id is given (allow entries can't be per alias).",
+    {
+      pattern: z.string().min(3).describe("An email address or a domain, e.g. 'spam@shop.com' or 'shop.com'"),
+      list_type: z.enum(["allow", "block"]),
+      alias_id: z.string().uuid().optional().describe("Block on this alias only"),
+    },
+    async (args) => safeCall(() => client.addSenderFilter(args)),
+  );
+
+  server.tool(
+    "remove_sender_filter",
+    "Remove an entry from the allow list or block list. Use the id from list_sender_filters.",
+    { filter_id: z.string().uuid() },
+    async ({ filter_id }) => safeCall(() => client.deleteSenderFilter(filter_id).then(() => "removed")),
+  );
+
+  // ── Mail rules (Premium) ──────────────────────────────────────────────────
+  // Webhook signing secrets are left out of tool results: they belong in the
+  // user's webhook receiver, not in a chat transcript.
+  const hideSecret = <T extends { webhook_secret?: string }>(rule: T) => {
+    const { webhook_secret: _secret, ...rest } = rule;
+    return rest;
+  };
+
+  server.tool(
+    "list_rules",
+    "List the user's mail rules in the order they run, with their conditions, actions, how often each applied and the last webhook result.",
+    {},
+    async () => safeCall(async () => (await client.listRules()).map(hideSecret)),
+  );
+
+  server.tool(
+    "create_rule",
+    "Create a mail rule (Premium, up to 20). Conditions match sender, subject or alias with contains/equals/starts_with/ends_with (case-insensitive). Actions: block (drop the email), forward_to (deliver to the account email or a verified destination instead), subject_prefix (add up to 40 characters to the subject), webhook (POST a signed summary to an https URL; the signing secret is shown in the dashboard). Rules run top to bottom; the first block/forward_to/subject_prefix wins.",
+    {
+      name: z.string().min(1).max(100),
+      match_mode: z.enum(["all", "any"]).default("all"),
+      conditions: z
+        .array(
+          z.object({
+            field: z.enum(["sender", "subject", "alias"]),
+            op: z.enum(["contains", "equals", "starts_with", "ends_with"]),
+            value: z.string().max(200),
+          }),
+        )
+        .min(1)
+        .max(5),
+      actions: z
+        .array(
+          z.object({
+            type: z.enum(["block", "forward_to", "subject_prefix", "webhook"]),
+            value: z.string().max(500).default(""),
+          }),
+        )
+        .min(1)
+        .max(4),
+    },
+    async (args) => safeCall(async () => hideSecret(await client.createRule(args))),
+  );
+
+  server.tool(
+    "set_rule_active",
+    "Switch a mail rule on or off without deleting it.",
+    { rule_id: z.string().uuid(), active: z.boolean() },
+    async ({ rule_id, active }) => safeCall(async () => hideSecret(await client.updateRule(rule_id, { active }))),
+  );
+
+  server.tool(
+    "delete_rule",
+    "Delete a mail rule. This can't be undone; prefer set_rule_active with active=false if the user might want it back.",
+    { rule_id: z.string().uuid() },
+    async ({ rule_id }) => safeCall(() => client.deleteRule(rule_id).then(() => "deleted")),
+  );
+
+  server.tool(
+    "test_rule_webhook",
+    "Send a test event to each webhook URL on a rule and report each result (e.g. '200 OK').",
+    { rule_id: z.string().uuid() },
+    async ({ rule_id }) => safeCall(() => client.testRuleWebhook(rule_id)),
+  );
+
+  // ── Log actions ───────────────────────────────────────────────────────────
+  server.tool(
+    "get_email_log",
+    "Get one email log entry with its block or failure reason, when a held copy expires, and the trackers removed. Use the id from list_email_logs.",
+    { log_id: z.string().uuid() },
+    async ({ log_id }) => safeCall(() => client.getLog(log_id)),
+  );
+
+  server.tool(
+    "release_held_email",
+    "Deliver an email that was blocked as spam and is still held (up to 15 days). Only the spam checks are skipped. Confirm with the user first: the email was flagged as spam.",
+    { log_id: z.string().uuid() },
+    async ({ log_id }) => safeCall(() => client.releaseHeldEmail(log_id)),
+  );
+
+  server.tool(
+    "resend_failed_email",
+    "Resend a forward that bounced or failed to the user's current inbox, from the copy kept when 'Keep a copy' is on (Premium, 3 days).",
+    { log_id: z.string().uuid() },
+    async ({ log_id }) => safeCall(() => client.resendFailedEmail(log_id)),
   );
 }
