@@ -175,7 +175,7 @@ export function registerTools(server: McpServer, client: Client) {
   // ── Send email ────────────────────────────────────────────────────────────
   server.tool(
     "send_email",
-    "Send an email from one of the user's aliases. The recipient sees only the alias address. Only works from an alias on the user's own custom domain, to someone who has already emailed that alias (use list_alias_contacts to find valid recipients). Requires Premium paid for at least 3 days; new accounts are limited to 10 emails a day at first.",
+    "Send an email from one of the user's aliases (Premium). The recipient sees only the alias address and must be someone who has already emailed that alias (use list_alias_contacts to find valid recipients). From an alias on the user's own custom domain: needs Premium paid for at least 3 days. From an alias on the shared domain (email91.com): replies must be turned on for the account (automatic for new Premium accounts), Premium for at least 24 hours, an alias the user created at least 24 hours ago, the contact's last email within 30 days, and at most 10 replies a day. New accounts are limited to 10 emails a day at first.",
     {
       alias_id: z.string().uuid(),
       to_email: z.string().email(),

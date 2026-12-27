@@ -83,7 +83,7 @@ Then change `command` to `emailalias-mcp` and drop the `-y @emailalias/mcp` args
 | `add_destination` | Register a new forwarding destination (triggers verify email) |
 | `delete_destination` | Remove a destination (blocks if aliases still use it) |
 | `resend_destination_verification` | Resend the verify email to a pending destination |
-| `send_email` | Reply from an alias on your own domain to someone who emailed it (Premium) |
+| `send_email` | Reply from an alias (your own domain, or email91.com when replies are on) to someone who emailed it (Premium) |
 | `get_dashboard_stats` | Account-wide counters |
 | `list_email_logs` | Paginated forwarding log (last 90 days) |
 | `list_exposure_events` | Suspicious-sender alerts |
